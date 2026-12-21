@@ -41,7 +41,7 @@ def test_settings_parse_and_validate(tmp_path):
     assert s.trigger_keywords == ("go",) and "workday" not in s.sources and "lever" in s.sources
 
 
-@pytest.mark.parametrize("body", ["[sources]\nbogus=true\n", "[schedule]\nweekday_hours=[25]\n"])
+@pytest.mark.parametrize("body", ["[sources]\nbogus=true\n", "[schedule]\nweekday_hours=[25]\n", "[schedule]\nfrequent_minutes=25\n"])
 def test_bad_settings_raise(tmp_path, body):
     f = tmp_path / "s.toml"
     f.write_text(body)

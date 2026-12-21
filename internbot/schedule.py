@@ -42,7 +42,7 @@ def _normal(sid: str | None) -> str | None:
 
 
 def is_quarter_slot(sid: str) -> bool:
-    """A :15/:30/:45 slot: its run stays quiet when there is nothing new."""
+    """A slot that is not on the hour (e.g. :20, :40): its run stays quiet when nothing is new."""
     return bool(sid) and not sid.endswith(":00")
 
 
@@ -50,7 +50,7 @@ def slot_times(weekday: int, sched: Schedule) -> list[tuple[int, int]]:
     if weekday >= 5:
         return [(h, 0) for h in sched.weekend_hours]
     times = {(h, 0) for h in sched.weekday_hours}
-    times |= {(h, m) for h in sched.weekday_quarter_hours for m in (0, 15, 30, 45)}
+    times |= {(h, m) for h in sched.weekday_frequent_hours for m in range(0, 60, sched.frequent_minutes)}
     return sorted(times)
 
 

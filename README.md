@@ -279,13 +279,13 @@ by role, CV, location and company). The page refreshes from the bot's `state` br
 Refresh. Your marks live only in `local/applications.db`; "Export to Excel" downloads them as CSV. Postings appear
 after the first bot run that includes this feature.
 
-## Wake-ups from the Mac (every slot, every 15 minutes 3–7 pm on weekdays)
+## Wake-ups from the Mac (every slot, every 20 minutes 3–7 pm on weekdays)
 
 GitHub's own cron starts the workflow only a few times a day, so a launchd job on the Mac wakes it at
-every slot in `settings.toml`: each hour 6 am–10 pm on weekdays (every 15 minutes from 3 to 7 pm,
-`weekday_quarter_hours`) and 8 am, noon, 4 pm and 8 pm on weekends. It runs
+every slot in `settings.toml`: each hour 6 am–10 pm on weekdays (every 20 minutes from 3 to 7 pm,
+`weekday_frequent_hours` and `frequent_minutes`) and 8 am, noon, 4 pm and 8 pm on weekends. It runs
 `gh workflow run daily.yml -f wake=true`. A wake-up is not a manual run: the slot check still
-decides, and the :15/:30/:45 runs send nothing when there is nothing new. It only fires while the
+decides, and the runs that are not on the hour send nothing when there is nothing new. It only fires while the
 Mac is on (a wake-up missed during sleep runs once on wake). After changing the schedule in
 `settings.toml`, update the plist's times to match.
 

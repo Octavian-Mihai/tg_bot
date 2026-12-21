@@ -37,8 +37,9 @@ class Schedule:
     timezone: str = "America/Toronto"
     weekday_hours: tuple[int, ...] = (6, 8, 10, 12, 14, 16, 18, 20, 22)
     weekend_hours: tuple[int, ...] = (8, 12, 16, 20)
-    # Mon-Fri hours that also get :15, :30 and :45 slots (a check every 15 minutes).
-    weekday_quarter_hours: tuple[int, ...] = ()
+    # Mon-Fri hours checked more often: a slot every `frequent_minutes` instead of once an hour.
+    weekday_frequent_hours: tuple[int, ...] = ()
+    frequent_minutes: int = 15
     catch_up_hours: int = 6  # a missed slot is still run if it is at most this old
     max_attempts: int = 3  # tries per slot before giving up on it
 
@@ -79,6 +80,12 @@ def _hours(value, name: str) -> tuple[int, ...]:
     return tuple(sorted(set(value)))
 
 
+def _every(value) -> int:
+    if not isinstance(value, int) or value not in (5, 10, 12, 15, 20, 30):
+        raise ConfigError("[schedule] frequent_minutes must divide the hour: 5, 10, 12, 15, 20 or 30")
+    return value
+
+
 def load_settings(path: str | os.PathLike | None = None) -> Settings:
     explicit = path or os.environ.get("INTERNBOT_SETTINGS")
     p = Path(explicit) if explicit else DEFAULT_SETTINGS_PATH
@@ -91,7 +98,8 @@ def load_settings(path: str | os.PathLike | None = None) -> Settings:
         timezone=sched.get("timezone", base.schedule.timezone),
         weekday_hours=_hours(sched["weekday_hours"], "weekday_hours") if "weekday_hours" in sched else base.schedule.weekday_hours,
         weekend_hours=_hours(sched["weekend_hours"], "weekend_hours") if "weekend_hours" in sched else base.schedule.weekend_hours,
-        weekday_quarter_hours=_hours(sched["weekday_quarter_hours"], "weekday_quarter_hours") if "weekday_quarter_hours" in sched else base.schedule.weekday_quarter_hours,
+        weekday_frequent_hours=_hours(sched["weekday_frequent_hours"], "weekday_frequent_hours") if "weekday_frequent_hours" in sched else base.schedule.weekday_frequent_hours,
+        frequent_minutes=_every(sched.get("frequent_minutes", base.schedule.frequent_minutes)),
         catch_up_hours=int(sched.get("catch_up_hours", base.schedule.catch_up_hours)),
         max_attempts=int(sched.get("max_attempts", base.schedule.max_attempts)),
     )

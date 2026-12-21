@@ -139,10 +139,10 @@ def test_messages_from_strangers_and_stale_ones_never_count():
     assert len(mine) == 1 and last == 3
 
 
-Q = Schedule(weekday_quarter_hours=(15, 16, 17, 18))
+Q = Schedule(weekday_frequent_hours=(15, 16, 17, 18))  # every 15 min by default
 
 
-def test_quarter_hours_add_a_slot_every_15_minutes_on_weekdays_only():
+def test_frequent_hours_add_a_slot_every_15_minutes_by_default_on_weekdays_only():
     assert latest_due_slot(at(13, 15, 14), Q) == at(13, 15, 0)
     assert latest_due_slot(at(13, 15, 16), Q) == at(13, 15, 15)
     assert latest_due_slot(at(13, 18, 50), Q) == at(13, 18, 45)
@@ -156,3 +156,10 @@ def test_each_quarter_slot_runs_once_and_old_hour_only_ids_still_count():
     assert not decide(at(13, 15, 25), Q, last_slot=d.slot, attempts=0).run
     assert not decide(at(13, 14, 5), S, last_slot="2026-10-13T14", attempts=0).run  # id saved before this change
     assert decide(at(13, 16, 5), S, last_slot="2026-10-13T14", attempts=0).run
+
+
+def test_frequent_slots_follow_the_configured_interval():
+    T = Schedule(weekday_frequent_hours=(15, 16, 17, 18), frequent_minutes=20)
+    assert latest_due_slot(at(13, 15, 19), T) == at(13, 15, 0)
+    assert latest_due_slot(at(13, 15, 21), T) == at(13, 15, 20)
+    assert latest_due_slot(at(13, 18, 59), T) == at(13, 18, 40)
