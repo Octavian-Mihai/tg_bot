@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
 import sys
 from datetime import datetime, timezone
 from urllib.parse import parse_qsl, urlencode, urlparse
@@ -19,6 +20,7 @@ from internbot.profile import Profile, load_profile
 from internbot.ranking import rank_jobs
 from internbot.storage import Storage
 from internbot.textutil import normalize_text
+from internbot.schedule import is_quarter_slot
 
 log = logging.getLogger("internbot")
 
@@ -75,7 +77,7 @@ def run(dry_run: bool = False, config: Config | None = None, profile: Profile | 
         if ranked:
             footer = sources_footer(got.ok, got.failed, got.failed_names)
             messages = format_messages(ranked, per_message=settings.postings_per_message, footer=footer)
-        elif settings.tell_me_when_nothing_new:
+        elif settings.tell_me_when_nothing_new and not is_quarter_slot(os.environ.get("INTERNBOT_SLOT", "")):
             now = datetime.now(ZoneInfo(settings.schedule.timezone))
             messages = [format_empty(now, len(jobs), got.ok, got.failed, got.failed_names)]
         else:

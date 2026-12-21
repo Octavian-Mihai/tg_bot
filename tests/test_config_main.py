@@ -149,3 +149,15 @@ def test_the_same_role_listed_on_two_sites_is_one_posting(make_job):
     other_place = make_job(3, id="workday:https://x/Ext/job/3", url="https://x/Ext/job/3", description="Build things", location="Laval, QC")
     other_text = make_job(4, id="workday:https://x/Ext/job/4", url="https://x/Ext/job/4", description="Different role entirely")
     assert main_mod.dedupe_jobs([a, b, other_place, other_text]) == [a, other_place, other_text]
+
+
+def test_quarter_hour_slots_stay_quiet_when_nothing_is_new(monkeypatch, make_job, tmp_path, notifier, profile):
+    monkeypatch.setenv("INTERNBOT_DB", str(tmp_path / "t.db"))
+    _patch(monkeypatch, make_job)
+    monkeypatch.setenv("INTERNBOT_SLOT", "2026-10-13T15:15")
+    main_mod.run(config=CFG, profile=profile)  # new postings: still sent
+    main_mod.run(config=CFG, profile=profile)  # nothing new at :15: no message
+    assert len(notifier.sent) == 1
+    monkeypatch.setenv("INTERNBOT_SLOT", "2026-10-13T16:00")
+    main_mod.run(config=CFG, profile=profile)  # on the hour: says so as before
+    assert len(notifier.sent) == 2 and "no new internship postings" in notifier.sent[1]

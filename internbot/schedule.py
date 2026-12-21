@@ -33,7 +33,25 @@ class Decision:
 
 
 def slot_id(dt: datetime) -> str:
-    return dt.strftime("%Y-%m-%dT%H")  # sorts chronologically
+    return dt.strftime("%Y-%m-%dT%H:%M")  # sorts chronologically
+
+
+def _normal(sid: str | None) -> str | None:
+    """Slot ids used to be hour-only ("2026-10-13T10"); read those as the :00 slot."""
+    return f"{sid}:00" if sid and len(sid) == 13 else sid
+
+
+def is_quarter_slot(sid: str) -> bool:
+    """A :15/:30/:45 slot: its run stays quiet when there is nothing new."""
+    return bool(sid) and not sid.endswith(":00")
+
+
+def slot_times(weekday: int, sched: Schedule) -> list[tuple[int, int]]:
+    if weekday >= 5:
+        return [(h, 0) for h in sched.weekend_hours]
+    times = {(h, 0) for h in sched.weekday_hours}
+    times |= {(h, m) for h in sched.weekday_quarter_hours for m in (0, 15, 30, 45)}
+    return sorted(times)
 
 
 def latest_due_slot(now: datetime, sched: Schedule) -> datetime | None:
@@ -43,9 +61,8 @@ def latest_due_slot(now: datetime, sched: Schedule) -> datetime | None:
     best: datetime | None = None
     for back in (0, 1):
         day = (local - timedelta(days=back)).date()
-        hours = sched.weekend_hours if day.weekday() >= 5 else sched.weekday_hours
-        for hour in hours:
-            slot = datetime(day.year, day.month, day.day, hour, tzinfo=tz)
+        for hour, minute in slot_times(day.weekday(), sched):
+            slot = datetime(day.year, day.month, day.day, hour, minute, tzinfo=tz)
             if slot <= local and local - slot <= timedelta(hours=sched.catch_up_hours):
                 if best is None or slot > best:
                     best = slot
@@ -59,6 +76,7 @@ def decide(now: datetime, sched: Schedule, last_slot: str | None, attempts: int,
     if slot is None:
         return Decision(False, "", "no slot is due")
     sid = slot_id(slot)
+    last_slot = _normal(last_slot)
     if last_slot and sid <= last_slot:
         return Decision(False, sid, f"slot {sid} already done")
     if attempts >= sched.max_attempts:
@@ -95,7 +113,7 @@ def done(slot: str) -> None:
     if not slot:
         return
     with Storage() as storage:
-        if slot > (storage.get_meta(LAST_SLOT) or ""):
+        if slot > (_normal(storage.get_meta(LAST_SLOT)) or ""):
             storage.set_meta(LAST_SLOT, slot)
 
 

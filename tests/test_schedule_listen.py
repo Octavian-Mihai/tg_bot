@@ -137,3 +137,22 @@ def test_messages_from_strangers_and_stale_ones_never_count():
     finally:
         listen._call = orig
     assert len(mine) == 1 and last == 3
+
+
+Q = Schedule(weekday_quarter_hours=(15, 16, 17, 18))
+
+
+def test_quarter_hours_add_a_slot_every_15_minutes_on_weekdays_only():
+    assert latest_due_slot(at(13, 15, 14), Q) == at(13, 15, 0)
+    assert latest_due_slot(at(13, 15, 16), Q) == at(13, 15, 15)
+    assert latest_due_slot(at(13, 18, 50), Q) == at(13, 18, 45)
+    assert latest_due_slot(at(13, 19, 10), Q) == at(13, 18, 45)  # S has no 19:00 slot
+    assert latest_due_slot(at(17, 15, 20), Q) == at(17, 12)  # Saturday: weekend hours only
+
+
+def test_each_quarter_slot_runs_once_and_old_hour_only_ids_still_count():
+    d = decide(at(13, 15, 20), Q, last_slot=slot_id(at(13, 15, 0)), attempts=0)
+    assert d.run and d.slot == "2026-10-13T15:15"
+    assert not decide(at(13, 15, 25), Q, last_slot=d.slot, attempts=0).run
+    assert not decide(at(13, 14, 5), S, last_slot="2026-10-13T14", attempts=0).run  # id saved before this change
+    assert decide(at(13, 16, 5), S, last_slot="2026-10-13T14", attempts=0).run

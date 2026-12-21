@@ -7,7 +7,14 @@ on:
     # whether a slot from settings.toml has come due and not yet run. A slot GitHub skipped is
     # caught up at the next wake-up, and a failed one is retried.
     - cron: "*/15 * * * *"
-  workflow_dispatch: {} # "Run workflow" button, and the Telegram keyword (see listen.yml)
+  # "Run workflow" button and the Telegram keyword (see listen.yml) run right away. With
+  # wake=true it is only a wake-up (sent by a launchd job on the Mac, because GitHub's own cron
+  # fires just a few times a day): the slot check below decides, as for a scheduled run.
+  workflow_dispatch:
+    inputs:
+      wake:
+        type: boolean
+        default: false
 
 permissions:
   contents: write # push the seen-jobs DB to the `state` branch
@@ -36,7 +43,7 @@ jobs:
         id: due
         run: |
           manual=""
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then manual="--manual"; fi
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.wake }}" != "true" ]; then manual="--manual"; fi
           python3 -m internbot.schedule check $manual
 
       - uses: actions/setup-python@v7
@@ -56,6 +63,7 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           ADZUNA_APP_ID: ${{ secrets.ADZUNA_APP_ID }}
           ADZUNA_APP_KEY: ${{ secrets.ADZUNA_APP_KEY }}
+          INTERNBOT_SLOT: ${{ steps.due.outputs.slot }}
         run: python -m internbot.main
 
       - name: Mark the slot done
