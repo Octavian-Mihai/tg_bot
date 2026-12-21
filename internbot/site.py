@@ -12,6 +12,7 @@ import argparse
 import csv
 import io
 import json
+import os
 import sqlite3
 import subprocess
 import sys
@@ -28,6 +29,9 @@ JOBS_DB = LOCAL / "jobs.db"
 APPS_DB = LOCAL / "applications.db"
 PAGE = Path(__file__).with_name("site_page.html")
 STATUSES = ("applied", "skipped")
+# Written by the auto-apply tooling in the ai_posting project (tools/export_log.py).
+AUTOAPPLY_LOG = Path(os.environ.get("AUTOAPPLY_LOG", "/Users/user_octa/Desktop/DESKTOP/PROJECTS/cursor/ai_posting/autoapply_log.json"))
+VERDICTS = ("right", "wrong")
 CLOSED_AFTER = 45  # seconds without a page heartbeat before --exit-when-closed stops the server
 _last_ping = [time.monotonic()]
 
@@ -41,6 +45,39 @@ CREATE TABLE IF NOT EXISTS applications (
     resume     TEXT NOT NULL, family TEXT NOT NULL, place TEXT NOT NULL
 )
 """
+
+
+_REVIEWS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS autoapply_reviews (
+    id         TEXT PRIMARY KEY,
+    verdict    TEXT,
+    note       TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL
+)
+"""
+
+
+def load_autoapply() -> dict:
+    """What the auto-apply runs did (applied / needs you / skipped / closed), plus your review of each."""
+    try:
+        data = json.loads(AUTOAPPLY_LOG.read_text())
+    except (OSError, ValueError):
+        data = {"items": [], "missing": True}
+    with _apps() as conn:
+        data["reviews"] = {r["id"]: {"verdict": r["verdict"], "note": r["note"]}
+                           for r in conn.execute("SELECT * FROM autoapply_reviews")}
+    return data
+
+
+def set_review(item_id: str, verdict, note) -> None:
+    if verdict not in (None, "keep", *VERDICTS):
+        raise ValueError("bad verdict")
+    now = datetime.now(timezone.utc).isoformat()
+    with _apps() as conn:
+        prior = conn.execute("SELECT verdict, note FROM autoapply_reviews WHERE id = ?", (item_id,)).fetchone()
+        v = verdict if verdict != "keep" else (prior["verdict"] if prior else None)
+        n = note if note is not None else (prior["note"] if prior else "")
+        conn.execute("INSERT OR REPLACE INTO autoapply_reviews VALUES (?,?,?,?)", (item_id, v, n or "", now))
 
 
 def fetch_state() -> str:
@@ -64,6 +101,7 @@ def _apps() -> sqlite3.Connection:
     conn = sqlite3.connect(APPS_DB)
     conn.row_factory = sqlite3.Row
     conn.execute(_APPS_SCHEMA)
+    conn.execute(_REVIEWS_SCHEMA)
     return conn
 
 
@@ -197,6 +235,8 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, PAGE.read_bytes(), "text/html; charset=utf-8")
         elif self.path == "/api/jobs":
             self._json({"jobs": load_jobs(), **bot_times()})
+        elif self.path == "/api/autoapply":
+            self._json(load_autoapply())
         elif self.path == "/api/ping":
             _last_ping[0] = time.monotonic()
             self._json({"ok": True})
@@ -212,11 +252,14 @@ class Handler(BaseHTTPRequestHandler):
         # Another site open in your browser must not be able to mark things for you.
         if self.headers.get("Origin") not in (None, f"http://{self.headers.get('Host')}"):
             return self._send(403, b"forbidden", "text/plain")
-        if self.path != "/api/status":
+        if self.path not in ("/api/status", "/api/autoapply/review"):
             return self._send(404, b"not found", "text/plain")
         try:
             body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)))
-            set_status(str(body["id"]), body.get("status"))
+            if self.path == "/api/autoapply/review":
+                set_review(str(body["id"]), body.get("verdict", "keep"), body.get("note"))
+            else:
+                set_status(str(body["id"]), body.get("status"))
         except (ValueError, KeyError, TypeError):
             return self._json({"error": "bad request"}, 400)
         self._json({"ok": True})
