@@ -64,6 +64,10 @@ input[type=search]{font:inherit;padding:6px 10px;border:1px solid var(--line);bo
 .btn.right.on{background:var(--ok);border-color:var(--ok);color:#fff}.btn.wrong.on{background:#d64550;border-color:#d64550;color:#fff}
 .pill{display:inline-block;font-size:11px;border-radius:99px;padding:1px 8px;color:#fff;margin-left:6px;vertical-align:1px}
 .p-applied{background:var(--ok)}.p-needs_you{background:var(--warn)}.p-skipped{background:var(--skip)}.p-closed{background:#d64550}.p-other{background:var(--skip)}
+.subnav{display:flex;gap:4px;flex-wrap:wrap;border-bottom:1px solid var(--line);margin-bottom:12px}
+.subnav button{font:inherit;background:none;border:0;border-bottom:2px solid transparent;color:var(--mute);padding:8px 12px;margin-bottom:-1px;cursor:pointer}
+.subnav button:hover{color:var(--ink)}.subnav button.on{color:var(--ink);font-weight:600;border-bottom-color:var(--accent)}
+.chip small,.subnav small{opacity:.7;margin-left:5px;font-size:12px;font-weight:400}
 @media(max-width:640px){.aa{grid-template-columns:1fr}.aa .rev{align-items:flex-start}}
 </style>
 </head>
@@ -241,7 +245,7 @@ function renderStats() {
 }
 
 // ---- Auto-apply: what Claude's runs did, and your review of each ----
-const AA = {data: {items: [], reviews: {}}, q: ''};
+const AA = {data: {items: [], reviews: {}}, q: '', page: 'all', cat: {needs_you: 'all', skipped: 'all'}};
 const AA_GROUPS = [
   ['applied', 'Applied', 'Submitted by Claude. Check the CV changes were true and the role fits.'],
   ['needs_you', 'Needs you', 'Files are ready but the run stopped: an account to create, a captcha, a question only you can answer, a file upload, or LinkedIn Apply.'],
@@ -249,6 +253,48 @@ const AA_GROUPS = [
   ['closed', 'Closed / expired', 'The posting no longer accepted applications.'],
   ['other', 'Other', ''],
 ];
+const AA_PAGES = [['all', 'Everything'], ['applied', 'Applied'], ['needs_you', 'Needs you'], ['skipped', 'Skipped']];
+// Reasons are free text written by the runs, so categories come from their wording. One reason can
+// fit several categories; one that fits none lands in "Other reason" (add a pattern here if that grows).
+const AA_CATS = {
+  needs_you: [
+    ['account', 'Create an account', /(needs?|requires?)\b[^.;]*\baccount/i],
+    ['answers', 'Questions to answer', /only you can answer|own choices|form needs|must:.*\banswer/i],
+    ['files', 'Files to attach', /\battach\b|upload|references(?! needed)|transcript/i],
+    ['site_down', 'Site down, retry later', /doesn't load|\bis down\b|(retry|try) (again )?later/i],
+    ['no_channel', 'No official apply link', /no official apply/i],
+    ['duplicate', 'Duplicate posting', /^same\b|^duplicate/i],
+  ],
+  skipped: [
+    ['us_only', 'US only / work permit', /sponsor|\bUS only|US work|US citizen|clearance|hires from Canada|outside the US|based in the U/i],
+    ['degree', 'Degree or graduation date', /graduate degree|\bPhD\b|must (have )?graduate|\bstudents\b/i],
+    ['not_software', 'Not software', /not (a )?(\w+ )?software/i],
+    ['schedule', 'Full-time during school', /full-time/i],
+    ['location', 'Location / on site', /outside Montr|on[- ]site|relocate/i],
+    ['skills', 'Missing skills', /requires hands-on|you (only )?have\b.*\bonly|years? of experience/i],
+    ['account', 'Account needed', /needs an account|account needed/i],
+    ['duplicate', 'Same company / duplicate', /^same\b|duplicate/i],
+  ],
+};
+function aaCats(it) {
+  const reason = (it.reason || '').trim();
+  if (!reason) return ['none'];
+  const text = reason.replace(/no account needed/gi, '');
+  const hits = (AA_CATS[it.group] || []).filter(c => c[2].test(text)).map(c => c[0]);
+  return hits.length ? hits : ['other'];
+}
+function aaCatChips(group, list) {
+  const g = el('div', 'group'); g.style.marginBottom = '12px'; g.append(el('span', null, 'Reason'));
+  const options = [...AA_CATS[group], ['other', 'Other reason'], ['none', 'No reason given']]
+    .map(([key, label]) => [key, label, list.filter(i => aaCats(i).includes(key)).length])
+    .filter(o => o[2] || o[0] === AA.cat[group]).sort((a, b) => b[2] - a[2]);
+  for (const [key, label, count] of [['all', 'Any', list.length], ...options]) {
+    const c = el('button', 'chip' + (AA.cat[group] === key ? ' on' : ''), label); c.append(el('small', null, count));
+    c.onclick = () => { AA.cat[group] = AA.cat[group] === key ? 'all' : key; renderAuto(); };
+    g.append(c);
+  }
+  return g;
+}
 function aaWhen(iso) {
   if (!iso) return '';
   const d = new Date(iso.length === 10 ? iso + 'T12:00:00' : iso);
@@ -300,11 +346,18 @@ function renderAuto() {
   const v = $('#view-auto'); v.replaceChildren();
   const d = AA.data, items = d.items || [];
   const n = (g) => items.filter(i => i.group === g).length;
+  const nav = el('div', 'subnav');
+  for (const [key, label] of AA_PAGES) {
+    const b = el('button', AA.page === key ? 'on' : '', label); b.append(el('small', null, key === 'all' ? items.length : n(key)));
+    b.onclick = () => { AA.page = key; renderAuto(); window.scrollTo(0, 0); };
+    nav.append(b);
+  }
+  v.append(nav);
   const kpis = el('div', 'kpis');
   for (const [num, label] of [[n('applied'), 'Applied'], [n('needs_you'), 'Needs you'], [n('skipped'), 'Skipped'], [n('closed'), 'Closed / expired'], [d.waiting == null ? '?' : d.waiting, 'Still waiting']]) {
     const k = el('div', 'kpi'); k.append(el('b', null, num), el('span', null, label)); kpis.append(k);
   }
-  v.append(kpis);
+  if (AA.page === 'all') v.append(kpis);
   const reviewed = items.filter(i => (d.reviews[i.id] || {}).verdict).length;
   const wrong = items.filter(i => (d.reviews[i.id] || {}).verdict === 'wrong').length;
   v.append(el('div', 'meta', d.missing ? 'No auto-apply data yet: it appears after the first run.' :
@@ -314,11 +367,16 @@ function renderAuto() {
   v.append(s);
   const q = AA.q.toLowerCase();
   for (const [g, title, sub] of AA_GROUPS) {
-    const list = items.filter(i => (i.group === g || (g === 'other' && !AA_GROUPS.some(x => x[0] === i.group))) && (!q || (i.company + ' ' + i.title).toLowerCase().includes(q)));
+    if (AA.page !== 'all' && AA.page !== g) continue;
+    let list = items.filter(i => (i.group === g || (g === 'other' && !AA_GROUPS.some(x => x[0] === i.group))) && (!q || (i.company + ' ' + i.title).toLowerCase().includes(q)));
     if (g === 'other' && !list.length) continue;
+    if (AA.page === g && AA_CATS[g]) {
+      v.append(aaCatChips(g, list));
+      if (AA.cat[g] !== 'all') list = list.filter(i => aaCats(i).includes(AA.cat[g]));
+    }
     const sec = el('div', 'aa-sec'); sec.append(el('h2', null, title + ' (' + list.length + ')'));
     if (sub) sec.append(el('p', 'sub', sub));
-    if (!list.length) sec.append(el('div', 'meta', 'None yet.'));
+    if (!list.length) sec.append(el('div', 'meta', items.some(i => i.group === g) ? 'Nothing matches.' : 'None yet.'));
     list.forEach(it => sec.append(aaCard(it)));
     v.append(sec);
   }
